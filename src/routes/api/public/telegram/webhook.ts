@@ -1944,6 +1944,10 @@ async function handleGroupMessage(
       return;
     }
     if (cmd === "/crush") {
+      if (!(await isFeatureEnabled(admin, chatRow.id, "crush"))) {
+        await telegram.sendMessage(chatId, "💘 /crush сейчас выключен в этом чате.", threadReply);
+        return;
+      }
       if (!message.from) return;
       const { data: candidates, error } = await admin
         .from("chat_members")

@@ -57,6 +57,7 @@ const FEATURE_LABELS: Record<string, string> = {
   shipping: "💘 Шиперинг",
   checkin: "🧠 Чекин А/Б",
   prediction: "🔮 Предсказания",
+  crush: "💘 /crush",
   random_triggers: "🎲 Случайные вбросы",
   economy: "🪙 Экономика",
 };

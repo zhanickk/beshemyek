@@ -341,6 +341,7 @@ const FEATURE_KEYS = [
   "excuse_duel",
   "quiz_duel",
   "prediction",
+  "crush",
   "word_reactions",
   "checkin",
 ] as const;
