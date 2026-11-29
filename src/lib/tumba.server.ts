@@ -1,18 +1,15 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { generateText } from "ai";
-import { telegram, inlineKeyboard, buildDeepLink, chatMemberTag } from "@/lib/telegram.server";
-import { createDeepSeekProvider, getDeepSeekModel } from "@/lib/ai-gateway.server";
+import { telegram, inlineKeyboard, buildDeepLink } from "@/lib/telegram.server";
 import { moderateText } from "@/lib/moderation.server";
-import { stripLongDashes } from "@/lib/text-format.server";
 import { isFeatureEnabled } from "@/lib/features.server";
 
 export type TumbaCategory = "confession" | "compliment" | "question" | "ship" | "ama";
 
 const CATEGORY_LABELS: Record<TumbaCategory, string> = {
-  confession: "💌 Признание",
-  compliment: "✨ Комплимент",
-  question: "❓ Вопрос",
-  ship: "💘 Шип",
+  confession: "🗣 Gossip",
+  compliment: "🗣 Gossip",
+  question: "🗣 Gossip",
+  ship: "🗣 Gossip",
   ama: "🎤 Вопрос для EB (AMA)",
 };
 
@@ -84,11 +81,11 @@ export async function sendTumbaGroupReminder(
   const prefix = fromName ? `${fromName}, ` : "";
   await telegram.sendMessage(
     telegramChatId,
-    `${prefix}сахарок пишем не тут, а в личке у меня 🤫`,
+    `${prefix}Gossip пишем не тут, а в личке у меня 🤫`,
     link
       ? {
           reply_markup: inlineKeyboard([
-            [{ text: "🍬 Написать сахарок в личке", url: link }],
+            [{ text: "🗣 Написать Gossip в личке", url: link }],
           ]),
         }
       : undefined,
@@ -107,180 +104,20 @@ export async function beginTumbaDialog(
   chatId: string,
   forcedCategory?: TumbaCategory,
 ) {
-  if (forcedCategory) {
-    await admin.from("bot_dialogs").upsert({
-      telegram_user_id: telegramUserId,
-      kind: "tumba_compose",
-      state: {
-        chatId,
-        category: forcedCategory,
-        step: forcedCategory === "ama" ? "body" : "target",
-      },
-    });
-    if (forcedCategory === "ama") {
-      await telegram.sendMessage(telegramUserId, "🎤 Напиши свой анонимный вопрос для EB:");
-    } else {
-      await telegram.sendMessage(
-        telegramUserId,
-        "Кому адресуем? Напиши @username или «всем», если это общее.",
-      );
-    }
-    return;
-  }
   await admin.from("bot_dialogs").upsert({
     telegram_user_id: telegramUserId,
     kind: "tumba_compose",
-    state: { chatId, step: "category" },
+    state: { chatId, category: forcedCategory ?? "confession", step: "body" },
   });
-  await telegram.sendMessage(telegramUserId, "🍬 <b>Тумба</b>\nВыбери категорию сахарка:", {
-    reply_markup: inlineKeyboard([
-      [{ text: CATEGORY_LABELS.confession, callback_data: "tumba_cat:confession" }],
-      [{ text: CATEGORY_LABELS.compliment, callback_data: "tumba_cat:compliment" }],
-      [{ text: CATEGORY_LABELS.question, callback_data: "tumba_cat:question" }],
-      [{ text: CATEGORY_LABELS.ship, callback_data: "tumba_cat:ship" }],
-    ]),
-  });
+  await telegram.sendMessage(telegramUserId, forcedCategory === "ama"
+    ? "🎤 Напиши анонимный вопрос для EB одним сообщением:"
+    : "🗣 <b>Gossip</b>\nНапиши сообщение и отправь его. Без адресата и категорий, всё анонимно.");
 }
 
-export async function handleTumbaCategoryChoice(
-  admin: SupabaseClient,
-  telegramUserId: number,
-  category: TumbaCategory,
-) {
-  const { data: dialog } = await admin
-    .from("bot_dialogs")
-    .select("*")
-    .eq("telegram_user_id", telegramUserId)
-    .maybeSingle();
-  if (!dialog || dialog.kind !== "tumba_compose") return;
-  await admin
-    .from("bot_dialogs")
-    .update({ state: { ...dialog.state, category, step: "target" } })
-    .eq("telegram_user_id", telegramUserId);
-  await telegram.sendMessage(
-    telegramUserId,
-    "Кому адресуем? Напиши @username или «всем», если это общее.",
-  );
+export async function handleTumbaCategoryChoice(_admin: SupabaseClient, _telegramUserId: number, _category: TumbaCategory) {
+  // Compatibility for old inline buttons already delivered to Telegram.
 }
 
-async function lookupMemberByTarget(
-  admin: SupabaseClient,
-  chatId: string,
-  raw: string,
-): Promise<{ username: string | null; tag: string } | null> {
-  const trimmed = raw.trim().replace(/^@/, "");
-  if (!trimmed || trimmed.toLowerCase() === "всем") return null;
-
-  let member: {
-    telegram_user_id: number;
-    username: string | null;
-    display_name: string | null;
-  } | null = null;
-
-  if (/^\d+$/.test(trimmed)) {
-    const { data } = await admin
-      .from("chat_members")
-      .select("telegram_user_id, username, display_name")
-      .eq("chat_id", chatId)
-      .eq("telegram_user_id", Number(trimmed))
-      .maybeSingle();
-    member = data;
-  } else {
-    const { data: byUser } = await admin
-      .from("chat_members")
-      .select("telegram_user_id, username, display_name")
-      .eq("chat_id", chatId)
-      .ilike("username", trimmed)
-      .maybeSingle();
-    member = byUser;
-    if (!member) {
-      const { data: byName } = await admin
-        .from("chat_members")
-        .select("telegram_user_id, username, display_name")
-        .eq("chat_id", chatId)
-        .ilike("display_name", trimmed)
-        .maybeSingle();
-      member = byName;
-    }
-  }
-
-  if (!member) {
-    return { username: trimmed, tag: trimmed };
-  }
-  return {
-    username: member.username ?? trimmed,
-    tag: chatMemberTag(member),
-  };
-}
-
-async function resolveTargetTag(
-  admin: SupabaseClient,
-  chatId: string,
-  toUsername: string | null,
-): Promise<string> {
-  if (!toUsername) return "всем";
-  const found = await lookupMemberByTarget(admin, chatId, toUsername);
-  if (!found) return "всем";
-  if (found.tag.includes("<a href")) return found.tag;
-  return `@${found.tag}`;
-}
-
-function fallbackDigestFormat(
-  items: Array<{ n: number; category: string; target: string; body: string }>,
-): string {
-  const intro = `${DIGEST_HEADERS[Math.floor(Math.random() * DIGEST_HEADERS.length)]} <b>Свежий выпуск Тумбы</b> — анонимки локалки, перемешаны редакцией:`;
-  const blocks = items.map(
-    (it) =>
-      `${it.n}. ${it.category} ${it.target !== "всем" ? `→ ${it.target}` : ""}\n<i>${it.body}</i>`,
-  );
-  return [intro, "", ...blocks].join("\n\n");
-}
-
-async function formatTumbaDigest(
-  admin: SupabaseClient,
-  chatId: string,
-  messages: Array<{
-    category: string;
-    to_username: string | null;
-    body: string;
-  }>,
-): Promise<string> {
-  const shuffled = shuffle(messages);
-  const items = await Promise.all(
-    shuffled.map(async (m, i) => ({
-      n: i + 1,
-      category: CATEGORY_LABELS[m.category as TumbaCategory] ?? m.category,
-      target: await resolveTargetTag(admin, chatId, m.to_username),
-      body: m.body,
-    })),
-  );
-
-  const key = process.env.DEEPSEEK_API_KEY;
-  if (!key) return fallbackDigestFormat(items);
-
-  try {
-    const provider = createDeepSeekProvider(key);
-    const { text } = await generateText({
-      model: provider(getDeepSeekModel()),
-      system: `Ты Beshemyek Bratan. Оформи выпуск «журнала сплетен» локалки — дайджест анонимных сахарков Тумбы.
-Правила:
-- СВЕЖЕЕ креативное вступление каждый раз (как новый выпуск журнала сплетен локалки) — НИКОГДА не копируй шаблонные фразы
-- Нумерованный список сахарков с прикольными мини-заголовками и эмодзи-разделителями
-- Тексты сахарков (поле body) сохраняй ДОСЛОВНО — не переписывай
-- К ОДНОМУ сахарку добавь короткий шуточный «редакционный комментарий» от бота
-- HTML: <b>, <i>. Без markdown. Компактно, живо
-- Никогда не используй тире «—»/«–» в тексте вступления и комментария — запятая или точка вместо него`,
-      prompt: `Сахарки (уже перемешаны, нумеруй 1..N как в данных):\n${JSON.stringify(items, null, 2)}`,
-    });
-    const out = stripLongDashes(text?.trim() || "");
-    if (out && out.length > 80) return out;
-  } catch (e) {
-    console.error("formatTumbaDigest AI failed", e);
-  }
-  return fallbackDigestFormat(items);
-}
-
-/** Publish accumulated non-AMA sugar messages as one digest. */
 export async function postTumbaDigest(
   admin: SupabaseClient,
   chatId: string,
@@ -291,34 +128,14 @@ export async function postTumbaDigest(
   if (category !== "all") q = q.eq("category", category);
   else q = q.neq("category", "ama");
   const { data: messages } = await q;
-  if (!messages || messages.length === 0) return 0;
-
-  const body = await formatTumbaDigest(admin, chatId, messages);
-  const res: any = await telegram.sendMessage(telegramChatId, body);
-  const msgId = res?.result?.message_id;
-  const replyBtn =
-    category === "ama"
-      ? inlineKeyboard([
-          [
-            { text: "💬 Ответить", callback_data: `ama_reply:${chatId}` },
-            { text: "⏭ Пропустить", callback_data: `ama_skip:${chatId}` },
-          ],
-        ])
-      : inlineKeyboard([[{ text: "✉️ Ответить анонимно", callback_data: `tumba_reply:${chatId}` }]]);
-  if (msgId) {
-    await telegram.editMessageReplyMarkup(telegramChatId, msgId, replyBtn);
+  if (!messages?.length) return 0;
+  const shuffled = shuffle(messages);
+  await telegram.sendMessage(telegramChatId, `🗣 <b>Gossip</b> · ${shuffled.length} анонимных сообщений`);
+  for (const item of shuffled) {
+    const safeBody = item.body.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    await telegram.sendMessage(telegramChatId, `🗣\n${safeBody}`);
   }
-  await admin
-    .from("tumba_messages")
-    .update({
-      status: "posted",
-      posted_at: new Date().toISOString(),
-      telegram_message_id: res?.result?.message_id ?? null,
-    })
-    .in(
-      "id",
-      messages.map((m) => m.id),
-    );
+  await admin.from("tumba_messages").update({ status: "posted", posted_at: new Date().toISOString() }).in("id", messages.map((m) => m.id));
   return messages.length;
 }
 
@@ -360,16 +177,6 @@ export async function handleTumbaDialogMessage(
   text: string,
 ): Promise<boolean> {
   const state = dialog.state;
-  if (state.step === "target") {
-    const resolved = await lookupMemberByTarget(admin, state.chatId, text);
-    const toUsername = resolved?.username ?? (text.trim().toLowerCase() === "всем" ? null : text.trim().replace(/^@/, ""));
-    await admin
-      .from("bot_dialogs")
-      .update({ state: { ...state, toUsername, step: "body" } })
-      .eq("telegram_user_id", dialog.telegram_user_id);
-    await telegram.sendMessage(dialog.telegram_user_id, "Теперь напиши текст сахарка:");
-    return true;
-  }
   if (state.step === "body") {
     const moderation = await moderateText(text);
     if (!moderation.approved) {
@@ -383,7 +190,7 @@ export async function handleTumbaDialogMessage(
     await admin.from("tumba_messages").insert({
       chat_id: state.chatId,
       from_telegram_user_id: dialog.telegram_user_id,
-      to_username: state.toUsername ?? null,
+      to_username: null,
       category: state.category,
       body: text.trim(),
       status: "approved",
@@ -406,7 +213,7 @@ export async function handleTumbaDialogMessage(
       const threshold = await getOrInitThreshold(admin, state.chatId);
       await telegram.sendMessage(
         dialog.telegram_user_id,
-        `Принято! 🍬 Сахарок в очереди (${pending}/${threshold}). Когда наберётся — выложу дайджестом в чат.`,
+        `Принято! 🍬 Gossip в очереди (${pending}/${threshold}). Когда наберётся — каждое сообщение появится в чате отдельно.`,
       );
       if (chatRow?.telegram_chat_id) {
         await maybePublishTumbaDigest(admin, state.chatId, chatRow.telegram_chat_id);

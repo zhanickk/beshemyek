@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { Check, Ban } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/_app/tumba")({
-  head: () => ({ meta: [{ title: "Tumba · Chatkeeper" }] }),
+  head: () => ({ meta: [{ title: "Gossip · Chatkeeper" }] }),
   component: TumbaPage,
 });
 
@@ -40,17 +40,16 @@ function TumbaPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold">Tumba</h1>
+        <h1 className="text-3xl font-bold">Gossip</h1>
         <p className="text-muted-foreground">
-          Anonymous message moderation queue. Approved messages go out in the next daily digest
-          (18:00 UTC).
+          Anonymous messages awaiting posting. Messages are posted one at a time when the queue is full.
         </p>
       </div>
       {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
       {!isLoading && (!data || data.length === 0) && (
         <Card>
           <CardContent className="py-10 text-center text-muted-foreground">
-            No Tumba messages yet.
+            No Gossip messages yet.
           </CardContent>
         </Card>
       )}
