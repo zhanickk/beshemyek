@@ -106,7 +106,6 @@ import {
 } from "@/lib/tumba.server";
 import { resolveResponseMode } from "@/lib/personality.server";
 import { buildChatHistoryContext } from "@/lib/chat-context.server";
-import { tryOrganicChimeIn } from "@/lib/engagement.server";
 import { handleCheckinMessage, handleCheckinCallback, startCheckin } from "@/lib/checkin.server";
 import {
   isStaleTelegramDate,
@@ -2206,11 +2205,6 @@ async function handleGroupMessage(
 
   // Organic chime-in when chat is lively but bot wasn't mentioned.
   if (text && message.from && !message.from.is_bot && settings) {
-    await tryOrganicChimeIn(admin, chatRow.id, chatId, {
-      id: settings.id,
-      last_bot_message_at: settings.last_bot_message_at,
-      ai_replies_enabled: settings.ai_replies_enabled,
-    });
   }
 }
 
