@@ -2209,9 +2209,6 @@ async function handleGroupMessage(
     return;
   }
 
-  // Organic chime-in when chat is lively but bot wasn't mentioned.
-  if (text && message.from && !message.from.is_bot && settings) {
-  }
 }
 
 async function handleUpdate(update: any, waitUntil?: WaitUntilFn) {
@@ -2240,6 +2237,30 @@ async function handleUpdate(update: any, waitUntil?: WaitUntilFn) {
 
   if (update.poll_answer) {
     await handlePollAnswer(admin, update.poll_answer);
+    return;
+  }
+
+  if (update.chat_member) {
+    const change = update.chat_member;
+    const member = change.new_chat_member;
+    const leftChat =
+      member?.status === "left" ||
+      member?.status === "kicked" ||
+      (member?.status === "restricted" && member.is_member === false);
+    if (leftChat && member.user && !member.user.is_bot) {
+      const { data: chat } = await admin
+        .from("chats")
+        .select("id")
+        .eq("telegram_chat_id", change.chat.id)
+        .maybeSingle();
+      if (chat) {
+        await admin
+          .from("chat_members")
+          .delete()
+          .eq("chat_id", chat.id)
+          .eq("telegram_user_id", member.user.id);
+      }
+    }
     return;
   }
 
