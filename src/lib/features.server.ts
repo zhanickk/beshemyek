@@ -74,8 +74,8 @@ export const FEATURE_INFO: Record<FeatureKey, { label: string; how: string }> = 
     how: "сам по расписанию, /ship_optin /ship_optout",
   },
   random_triggers: {
-    label: "🎲 Слежка за чатом (тишина + органичные вбросы)",
-    how: "сам пишет при тишине 2–4ч и редко влезает в живой разговор",
+    label: "🎲 Темы для треш-чата",
+    how: "редко спрашивает, что делаем и что обсуждаем, только после долгой тишины",
   },
   economy: { label: "🪙 Экономика (БешКоины)", how: "/balance, /shop, /leaderboard, /gift" },
   red_button: { label: "💣 Красная кнопка", how: "/redbutton" },
