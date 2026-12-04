@@ -1961,10 +1961,15 @@ async function handleGroupMessage(
 
       // chat_members is a historical roster, so confirm live membership before shipping.
       // Telegram guarantees getChatMember for other users only when the bot is an admin.
+      // Large chats can have many historical members; checking every row can keep the
+      // webhook waiting long enough for Telegram to stop waiting for its response.
+      const membershipSample = [...candidates]
+        .sort(() => Math.random() - 0.5)
+        .slice(0, 12);
       const activeCandidates: typeof candidates = [];
       let membershipCheckFailed = false;
-      for (let offset = 0; offset < candidates.length; offset += 8) {
-        const batch = candidates.slice(offset, offset + 8);
+      for (let offset = 0; offset < membershipSample.length; offset += 8) {
+        const batch = membershipSample.slice(offset, offset + 8);
         const checks = await Promise.all(
           batch.map(async (candidate) => {
             try {
@@ -2001,6 +2006,7 @@ async function handleGroupMessage(
           if (check.active) activeCandidates.push(check.candidate);
           if (check.checkFailed) membershipCheckFailed = true;
         }
+        if (activeCandidates.length) break;
       }
 
       if (!activeCandidates.length) {
