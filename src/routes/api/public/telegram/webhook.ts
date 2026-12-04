@@ -1961,10 +1961,15 @@ async function handleGroupMessage(
 
       // chat_members is a historical roster, so confirm live membership before shipping.
       // Telegram guarantees getChatMember for other users only when the bot is an admin.
+      // Large chats can have many historical members; checking every row can keep the
+      // webhook waiting long enough for Telegram to stop waiting for its response.
+      const membershipSample = [...candidates]
+        .sort(() => Math.random() - 0.5)
+        .slice(0, 12);
       const activeCandidates: typeof candidates = [];
       let membershipCheckFailed = false;
-      for (let offset = 0; offset < candidates.length; offset += 8) {
-        const batch = candidates.slice(offset, offset + 8);
+      for (let offset = 0; offset < membershipSample.length; offset += 8) {
+        const batch = membershipSample.slice(offset, offset + 8);
         const checks = await Promise.all(
           batch.map(async (candidate) => {
             try {
@@ -2001,6 +2006,7 @@ async function handleGroupMessage(
           if (check.active) activeCandidates.push(check.candidate);
           if (check.checkFailed) membershipCheckFailed = true;
         }
+        if (activeCandidates.length) break;
       }
 
       if (!activeCandidates.length) {
@@ -2203,9 +2209,6 @@ async function handleGroupMessage(
     return;
   }
 
-  // Organic chime-in when chat is lively but bot wasn't mentioned.
-  if (text && message.from && !message.from.is_bot && settings) {
-  }
 }
 
 async function handleUpdate(update: any, waitUntil?: WaitUntilFn) {
@@ -2234,6 +2237,30 @@ async function handleUpdate(update: any, waitUntil?: WaitUntilFn) {
 
   if (update.poll_answer) {
     await handlePollAnswer(admin, update.poll_answer);
+    return;
+  }
+
+  if (update.chat_member) {
+    const change = update.chat_member;
+    const member = change.new_chat_member;
+    const leftChat =
+      member?.status === "left" ||
+      member?.status === "kicked" ||
+      (member?.status === "restricted" && member.is_member === false);
+    if (leftChat && member.user && !member.user.is_bot) {
+      const { data: chat } = await admin
+        .from("chats")
+        .select("id")
+        .eq("telegram_chat_id", change.chat.id)
+        .maybeSingle();
+      if (chat) {
+        await admin
+          .from("chat_members")
+          .delete()
+          .eq("chat_id", chat.id)
+          .eq("telegram_user_id", member.user.id);
+      }
+    }
     return;
   }
 

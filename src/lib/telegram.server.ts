@@ -369,6 +369,7 @@ export const telegram = {
       allowed_updates: [
         "message",
         "edited_message",
+        "chat_member",
         "poll_answer",
         "my_chat_member",
         "callback_query",
