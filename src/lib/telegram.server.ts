@@ -253,6 +253,7 @@ export const GROUP_BOT_COMMANDS = [
   { command: "features", description: "Меню функций бота" },
   { command: "crush", description: "Случайный краш" },
   { command: "prediction", description: "Предикшн от Бешемека" },
+  { command: "poster", description: "Новогодний постер" },
 ] as const;
 
 export async function syncBotCommands() {
@@ -263,6 +264,7 @@ export async function syncBotCommands() {
   await tgCall("setMyCommands", {
     commands: [
       { command: "features", description: "Меню функций бота" },
+      { command: "poster", description: "Новогодний постер" },
       { command: "start", description: "Начать" },
     ],
     scope: { type: "all_private_chats" },

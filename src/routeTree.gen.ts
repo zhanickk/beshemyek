@@ -22,6 +22,7 @@ import { Route as AuthenticatedAppDashboardRouteImport } from './routes/_authent
 import { Route as AuthenticatedAppChatsRouteImport } from './routes/_authenticated/_app/chats'
 import { Route as AuthenticatedAppActivityRouteImport } from './routes/_authenticated/_app/activity'
 import { Route as ApiPublicTelegramWebhookRouteImport } from './routes/api/public/telegram/webhook'
+import { Route as ApiPublicTelegramPosterRouteImport } from './routes/api/public/telegram/poster'
 import { Route as ApiPublicHooksTumbaTickRouteImport } from './routes/api/public/hooks/tumba-tick'
 import { Route as ApiPublicHooksShippingTickRouteImport } from './routes/api/public/hooks/shipping-tick'
 import { Route as ApiPublicHooksPromptTickRouteImport } from './routes/api/public/hooks/prompt-tick'
@@ -96,6 +97,11 @@ const ApiPublicTelegramWebhookRoute =
     path: '/api/public/telegram/webhook',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPublicTelegramPosterRoute = ApiPublicTelegramPosterRouteImport.update({
+  id: '/api/public/telegram/poster',
+  path: '/api/public/telegram/poster',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiPublicHooksTumbaTickRoute = ApiPublicHooksTumbaTickRouteImport.update({
   id: '/api/public/hooks/tumba-tick',
   path: '/api/public/hooks/tumba-tick',
@@ -141,6 +147,7 @@ export interface FileRoutesByFullPath {
   '/api/public/hooks/prompt-tick': typeof ApiPublicHooksPromptTickRoute
   '/api/public/hooks/shipping-tick': typeof ApiPublicHooksShippingTickRoute
   '/api/public/hooks/tumba-tick': typeof ApiPublicHooksTumbaTickRoute
+  '/api/public/telegram/poster': typeof ApiPublicTelegramPosterRoute
   '/api/public/telegram/webhook': typeof ApiPublicTelegramWebhookRoute
 }
 export interface FileRoutesByTo {
@@ -159,6 +166,7 @@ export interface FileRoutesByTo {
   '/api/public/hooks/prompt-tick': typeof ApiPublicHooksPromptTickRoute
   '/api/public/hooks/shipping-tick': typeof ApiPublicHooksShippingTickRoute
   '/api/public/hooks/tumba-tick': typeof ApiPublicHooksTumbaTickRoute
+  '/api/public/telegram/poster': typeof ApiPublicTelegramPosterRoute
   '/api/public/telegram/webhook': typeof ApiPublicTelegramWebhookRoute
 }
 export interface FileRoutesById {
@@ -180,6 +188,7 @@ export interface FileRoutesById {
   '/api/public/hooks/prompt-tick': typeof ApiPublicHooksPromptTickRoute
   '/api/public/hooks/shipping-tick': typeof ApiPublicHooksShippingTickRoute
   '/api/public/hooks/tumba-tick': typeof ApiPublicHooksTumbaTickRoute
+  '/api/public/telegram/poster': typeof ApiPublicTelegramPosterRoute
   '/api/public/telegram/webhook': typeof ApiPublicTelegramWebhookRoute
 }
 export interface FileRouteTypes {
@@ -200,6 +209,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/prompt-tick'
     | '/api/public/hooks/shipping-tick'
     | '/api/public/hooks/tumba-tick'
+    | '/api/public/telegram/poster'
     | '/api/public/telegram/webhook'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -218,6 +228,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/prompt-tick'
     | '/api/public/hooks/shipping-tick'
     | '/api/public/hooks/tumba-tick'
+    | '/api/public/telegram/poster'
     | '/api/public/telegram/webhook'
   id:
     | '__root__'
@@ -238,6 +249,7 @@ export interface FileRouteTypes {
     | '/api/public/hooks/prompt-tick'
     | '/api/public/hooks/shipping-tick'
     | '/api/public/hooks/tumba-tick'
+    | '/api/public/telegram/poster'
     | '/api/public/telegram/webhook'
   fileRoutesById: FileRoutesById
 }
@@ -250,6 +262,7 @@ export interface RootRouteChildren {
   ApiPublicHooksPromptTickRoute: typeof ApiPublicHooksPromptTickRoute
   ApiPublicHooksShippingTickRoute: typeof ApiPublicHooksShippingTickRoute
   ApiPublicHooksTumbaTickRoute: typeof ApiPublicHooksTumbaTickRoute
+  ApiPublicTelegramPosterRoute: typeof ApiPublicTelegramPosterRoute
   ApiPublicTelegramWebhookRoute: typeof ApiPublicTelegramWebhookRoute
 }
 
@@ -346,6 +359,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiPublicTelegramWebhookRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/public/telegram/poster': {
+      id: '/api/public/telegram/poster'
+      path: '/api/public/telegram/poster'
+      fullPath: '/api/public/telegram/poster'
+      preLoaderRoute: typeof ApiPublicTelegramPosterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/public/hooks/tumba-tick': {
       id: '/api/public/hooks/tumba-tick'
       path: '/api/public/hooks/tumba-tick'
@@ -429,6 +449,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPublicHooksPromptTickRoute: ApiPublicHooksPromptTickRoute,
   ApiPublicHooksShippingTickRoute: ApiPublicHooksShippingTickRoute,
   ApiPublicHooksTumbaTickRoute: ApiPublicHooksTumbaTickRoute,
+  ApiPublicTelegramPosterRoute: ApiPublicTelegramPosterRoute,
   ApiPublicTelegramWebhookRoute: ApiPublicTelegramWebhookRoute,
 }
 export const routeTree = rootRouteImport

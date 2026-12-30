@@ -130,6 +130,7 @@ import {
   buildShopBuyKeyboard,
 } from "@/lib/keyboards.server";
 import { runDueTicksForChat } from "@/lib/cron.server";
+import { handlePosterCommand } from "@/lib/posters.server";
 
 function scheduleDueTicks(admin: ReturnType<typeof getAdmin>, chatUuid: string) {
   void runDueTicksForChat(admin, chatUuid).catch((e) => console.error("due tick piggyback failed", e));
@@ -2326,7 +2327,10 @@ export const Route = createFileRoute("/api/public/telegram/webhook")({
         const update = await request.json();
         const waitUntil = extractWaitUntil(request);
         try {
-          await handleUpdate(update, waitUntil);
+          const origin = new URL(request.url).origin;
+          if (!(await handlePosterCommand(update, origin))) {
+            await handleUpdate(update, waitUntil);
+          }
         } catch (e) {
           // Always ack Telegram with 200 so it doesn't pile up retries; the
           // real error is logged server-side (visible in `wrangler tail`).
