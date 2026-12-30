@@ -60,10 +60,10 @@ input:disabled { opacity: .5; }
 
 <script>
 const POSTERS = [
-  {"font": "PCaveat", "weight": 600, "zone": [0.3438, 0.6035, 0.6562, 0.8418], "color": "#4A2712", "lineHeight": 1.05, "max": 0.062, "min": 0.018, "align": "center", "name": "Снегурочка", "file": "1.jpg", "scale": 2, "maxChars": 220, "thumb": "50% 25%"},
-  {"font": "PLora", "weight": 500, "zone": [0.3438, 0.6035, 0.6562, 0.8418], "color": "#5A1A14", "lineHeight": 1.2, "max": 0.045, "min": 0.018, "align": "center", "name": "Эльфы", "file": "2.jpg", "scale": 2, "maxChars": 220, "thumb": "50% 25%"},
-  {"font": "PCaveat", "weight": 600, "zone": [0.1979, 0.5234, 0.8177, 0.8242], "color": "#6B1A16", "lineHeight": 1.05, "max": 0.075, "min": 0.018, "align": "center", "name": "Бегемотик", "file": "3.jpg", "scale": 1.5, "maxChars": 350, "thumb": "50% 10%"},
-  {"font": "PCaveat", "weight": 700, "zone": [0.5632, 0.1611, 0.8887, 0.5273], "color": "#1D2F73", "lineHeight": 1.05, "max": 0.085, "min": 0.018, "align": "center", "name": "От кого и кому", "file": "4.jpg", "scale": 1.5, "maxChars": 300, "thumb": "20% 50%", "fields": [{"font": "PCaveat", "weight": 700, "zone": [0.6673, 0.7373, 0.8757, 0.8252], "color": "#C4161F", "lineHeight": 1.0, "max": 0.075, "min": 0.02, "align": "left"}, {"font": "PCaveat", "weight": 700, "zone": [0.7565, 0.8418, 0.8789, 0.9297], "color": "#C4161F", "lineHeight": 1.0, "max": 0.075, "min": 0.02, "align": "left"}]}
+  {"font": "PCaveat", "weight": 600, "zone": [0.3438, 0.6035, 0.6562, 0.8418], "color": "#4A2712", "lineHeight": 1.05, "max": 0.062, "min": 0.018, "align": "center", "name": "Снегурочка", "file": "1.jpg", "mark": [0.978, 0.975, 0.034, "#9E1B1B", "#FFFFFF"], "scale": 2, "maxChars": 220, "thumb": "50% 25%"},
+  {"font": "PLora", "weight": 500, "zone": [0.3438, 0.6035, 0.6562, 0.8418], "color": "#5A1A14", "lineHeight": 1.2, "max": 0.045, "min": 0.018, "align": "center", "name": "Эльфы", "file": "2.jpg", "mark": [0.978, 0.975, 0.034, "#FFF3D6", "#000000"], "scale": 2, "maxChars": 220, "thumb": "50% 25%"},
+  {"font": "PCaveat", "weight": 600, "zone": [0.1979, 0.5234, 0.8177, 0.8242], "color": "#6B1A16", "lineHeight": 1.05, "max": 0.075, "min": 0.018, "align": "center", "name": "Бегемотик", "file": "3.jpg", "mark": [0.97, 0.045, 0.03, "#FFFFFF", "#000000"], "scale": 1.5, "maxChars": 350, "thumb": "50% 10%"},
+  {"font": "PCaveat", "weight": 700, "zone": [0.5632, 0.1611, 0.8887, 0.5273], "color": "#1D2F73", "lineHeight": 1.05, "max": 0.085, "min": 0.018, "align": "center", "name": "От кого и кому", "file": "4.jpg", "mark": [0.985, 0.975, 0.04, "#B3171F", "#FFFFFF"], "scale": 1.5, "maxChars": 300, "thumb": "20% 50%", "fields": [{"font": "PCaveat", "weight": 700, "zone": [0.6673, 0.7373, 0.8757, 0.8252], "color": "#C4161F", "lineHeight": 1.0, "max": 0.075, "min": 0.02, "align": "left"}, {"font": "PCaveat", "weight": 700, "zone": [0.7565, 0.8418, 0.8789, 0.9297], "color": "#C4161F", "lineHeight": 1.0, "max": 0.075, "min": 0.02, "align": "left"}]}
 ];
 const $ = (id) => document.getElementById(id);
 const tg = window.Telegram?.WebApp;
@@ -155,16 +155,29 @@ function drawBlock(raw, spec) {
   return true;
 }
 
+const MARK = "With love from MXP ❤️";
+function drawMark([x, y, size, color, glow]) {
+  const px = canvas.height * size;
+  ctx.save();
+  setFont({ weight: 700, font: "PCaveat" }, px);
+  ctx.textAlign = "right"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = color;
+  ctx.shadowColor = glow; ctx.shadowBlur = px * 0.35;
+  for (let i = 0; i < 3; i++) ctx.fillText(MARK, canvas.width * x, canvas.height * y);
+  ctx.restore();
+}
+
 async function draw() {
   const id = ++drawId, p = POSTERS[current], img = images[current];
   try {
-    await Promise.all([img.decode(), document.fonts.load(`${p.weight} 40px ${p.font}`, "Аә")]);
+    await Promise.all([img.decode(), document.fonts.load(`${p.weight} 40px ${p.font}`, "Аә"),
+      document.fonts.load("700 40px PCaveat", "With")]);
   } catch { setStatus("Картинка не загрузилась. Проверь интернет и открой заново.", true); return; }
   if (id !== drawId) return;
   canvas.width = Math.round(img.naturalWidth * p.scale);
   canvas.height = Math.round(img.naturalHeight * p.scale);
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  drawMark(p.mark);
   fits = drawBlock($("text").value, p);
   (p.fields ?? []).forEach((f, i) => { if (!drawBlock(i ? $("to").value : $("anon").checked ? "Аноним" : $("from").value, f)) fits = false; });
   refresh();
