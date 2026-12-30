@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "crypto";
+import { buildDmReplyKeyboard, DM_MENU } from "@/lib/keyboards.server";
 import { isCreator } from "@/lib/sovereign.server";
 import { getAdmin } from "@/lib/supabase-admin.server";
 import {
@@ -45,7 +46,18 @@ export async function handlePosterCommand(update: any, origin: string): Promise<
 
   if (isPrivate) {
     const start = text.trim().match(/^\/start poster(?:_(-\d+))?$/);
-    if (!isPoster && !start) return false;
+    const fromMenu = text.trim() === DM_MENU.poster;
+    if (!isPoster && !start && !fromMenu) return false;
+    // Brings the current menu to people who have an old one or none yet.
+    if (!fromMenu) {
+      await telegram.sendMessage(
+        message.chat.id,
+        "С наступающим! 🎉 Постеры всегда под рукой в меню внизу.",
+        {
+          reply_markup: buildDmReplyKeyboard(),
+        },
+      );
+    }
     const query = start?.[1] ? `?chat=${start[1]}` : "";
     await telegram.sendMessage(
       message.chat.id,

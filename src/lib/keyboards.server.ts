@@ -33,6 +33,7 @@ export {
 
 /** Reply-keyboard labels (DM only). Pressing sends this exact text. */
 export const DM_MENU = {
+  poster: "🎄 Новогодний постер",
   balance: "🪙 Баланс",
   shop: "🛍 Шоп",
   top: "🏆 Топ",
@@ -49,6 +50,7 @@ export const DM_MENU_TEXTS = new Set<string>(Object.values(DM_MENU));
 export function buildDmReplyKeyboard() {
   return {
     keyboard: [
+      [DM_MENU.poster],
       [DM_MENU.balance, DM_MENU.shop],
       [DM_MENU.top, DM_MENU.gift],
       [DM_MENU.commands, DM_MENU.prediction],
