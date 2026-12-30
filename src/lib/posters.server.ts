@@ -1,6 +1,13 @@
 import { createHmac, timingSafeEqual } from "crypto";
+import { isCreator } from "@/lib/sovereign.server";
 import { getAdmin } from "@/lib/supabase-admin.server";
-import { buildDeepLink, telegram, tgDisplayName, tgUserMention } from "@/lib/telegram.server";
+import {
+  buildDeepLink,
+  telegram,
+  tgCall,
+  tgDisplayName,
+  tgUserMention,
+} from "@/lib/telegram.server";
 
 const CREATOR_USERNAME = "zhanickk";
 const POSTER_NAMES = ["Снегурочка", "Эльфы", "Бегемотик", "От кого и кому"];
@@ -21,10 +28,14 @@ const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /**
- * Handles /poster (group or DM) and the /start poster deep link.
- * Returns true if the update was consumed.
+ * Handles /poster (group or DM), the /start poster deep link and the creator's
+ * review buttons. Returns true if the update was consumed.
  */
 export async function handlePosterCommand(update: any, origin: string): Promise<boolean> {
+  if (update?.callback_query?.data?.startsWith("pst:")) {
+    await handleReview(update.callback_query);
+    return true;
+  }
   const message = update?.message;
   const text: string = message?.text ?? "";
   if (!message?.chat?.id || message.from?.is_bot) return false;
@@ -33,14 +44,16 @@ export async function handlePosterCommand(update: any, origin: string): Promise<
   const isPoster = command === "/poster" || command === "/postcard";
 
   if (isPrivate) {
-    if (!isPoster && !/^\/start poster$/.test(text.trim())) return false;
+    const start = text.trim().match(/^\/start poster(?:_(-\d+))?$/);
+    if (!isPoster && !start) return false;
+    const query = start?.[1] ? `?chat=${start[1]}` : "";
     await telegram.sendMessage(
       message.chat.id,
-      "🎄 <b>Новогодний постер</b>\nВыбери картинку, напиши поздравление и отправь. Красиво расставлю сам.",
+      "🎄 <b>Новогодний постер</b>\nВыбери картинку, напиши поздравление и укажи, кому его передать. Можно анонимно.",
       {
         reply_markup: {
           inline_keyboard: [
-            [{ text: "🎁 Сделать постер", web_app: { url: `${origin}/posters/index.html` } }],
+            [{ text: "🎁 Сделать постер", web_app: { url: `${origin}/posters/${query}` } }],
           ],
         },
       },
@@ -49,13 +62,13 @@ export async function handlePosterCommand(update: any, origin: string): Promise<
   }
 
   if (!isPoster) return false;
-  const link = await buildDeepLink("poster");
+  const link = await buildDeepLink(`poster_${message.chat.id}`);
   if (!link) return false;
   // "/poster@other_bot" is meant for someone else.
   if (mentioned && !link.toLowerCase().startsWith(`https://t.me/${mentioned}?`)) return false;
   await telegram.sendMessage(
     message.chat.id,
-    "🎄 Напиши новогоднее поздравление, а я поставлю его на красивый постер!",
+    "🎄 Поздравь кого-нибудь с Новым годом! Поставлю твой текст на красивый постер и передам. Можно анонимно.",
     {
       ...(message.message_thread_id ? { message_thread_id: message.message_thread_id } : {}),
       reply_markup: { inline_keyboard: [[{ text: "🎁 Сделать постер", url: link }]] },
@@ -89,15 +102,126 @@ export function verifyInitData(initData: string): PosterUser | null {
   }
 }
 
-/** POSTER_CHAT_ID if configured, otherwise the creator's DM. */
-async function resolveInbox(): Promise<string | number | null> {
-  if (process.env.POSTER_CHAT_ID) return process.env.POSTER_CHAT_ID;
+/** Telegram id by username, from people who have written in the bot's chats. */
+async function findUserId(username: string): Promise<number | null> {
   const { data } = await getAdmin()
     .from("chat_members")
-    .select("telegram_user_id")
-    .ilike("username", CREATOR_USERNAME)
+    .select("telegram_user_id, username")
+    // "_" is a wildcard in ILIKE and is common in usernames.
+    .ilike("username", username.replace(/_/g, "\\_"))
+    .limit(20);
+  const exact = data?.find((m) => m.username?.toLowerCase() === username.toLowerCase());
+  return exact?.telegram_user_id ?? null;
+}
+
+async function findGroup(telegramChatId: number) {
+  if (!Number.isSafeInteger(telegramChatId) || telegramChatId >= 0) return null;
+  const { data } = await getAdmin()
+    .from("chats")
+    .select("telegram_chat_id, title")
+    .eq("telegram_chat_id", telegramChatId)
+    .eq("is_active", true)
+    .maybeSingle();
+  return data;
+}
+
+/** The group the sender came from, otherwise an active group they are in. */
+async function resolveGroup(requested: number, senderId: number) {
+  const direct = await findGroup(requested);
+  if (direct) return direct;
+  const { data } = await getAdmin()
+    .from("chat_members")
+    .select("chats!inner(telegram_chat_id, title, is_active)")
+    .eq("telegram_user_id", senderId)
+    .eq("chats.is_active", true)
+    .lt("chats.telegram_chat_id", 0)
     .limit(1);
-  return data?.[0]?.telegram_user_id ?? null;
+  const chat: any = data?.[0]?.chats;
+  return (Array.isArray(chat) ? chat[0] : chat) ?? null;
+}
+
+const reviewing = new Set<number>();
+
+/**
+ * Review buttons: pst:<dm|chat|no>:<sender id>:<a(non)|n(amed)>:<group id>.
+ * The recipient is read from the first caption line, the image from the message itself.
+ */
+async function handleReview(cb: any) {
+  const message = cb.message;
+  if (!isCreator(cb.from) || message?.chat?.type !== "private" || !message.photo?.length) {
+    await telegram.answerCallbackQuery(cb.id, "Проверять постеры может только создатель", true);
+    return;
+  }
+  const [, action, senderId, mode, groupId] = String(cb.data).split(":");
+  const caption: string = message.caption ?? "";
+  const recipient = caption.match(/^Кому: @(\w+)/)?.[1];
+  if (!recipient || reviewing.has(message.message_id)) {
+    await telegram.answerCallbackQuery(cb.id);
+    return;
+  }
+
+  reviewing.add(message.message_id);
+  try {
+    let verdict = "❌ Отклонено";
+    let notice = `Постер для @${recipient} не прошёл проверку 🙏 Можешь сделать другой: /poster`;
+
+    if (action !== "no") {
+      let target: number | null = Number(groupId);
+      if (action === "dm") {
+        target = await findUserId(recipient);
+        // A username may have moved to another person since we saved it.
+        const owner = target ? await telegram.getChat(target).catch(() => null) : null;
+        if (owner?.result?.username?.toLowerCase() !== recipient.toLowerCase()) target = null;
+      }
+      if (!target) {
+        await telegram.answerCallbackQuery(
+          cb.id,
+          `Не могу написать @${recipient}: человек не запускал бота. Отправь в чат или попроси его нажать «Старт».`,
+          true,
+        );
+        return;
+      }
+      let from = "Аноним 🤫";
+      if (mode !== "a") {
+        const sender = await telegram.getChat(Number(senderId));
+        from = `${escapeHtml(tgDisplayName(sender.result))}, ${tgUserMention(sender.result)}`;
+      }
+      try {
+        await tgCall("sendPhoto", {
+          chat_id: target,
+          photo: message.photo[message.photo.length - 1].file_id,
+          caption: `🎄 Кому: @${recipient}\nОт: ${from}`,
+          parse_mode: "HTML",
+          show_caption_above_media: true,
+        });
+      } catch (e) {
+        console.error("poster delivery failed", e);
+        await telegram.answerCallbackQuery(
+          cb.id,
+          action === "dm"
+            ? `Не получилось написать @${recipient}: человек не запускал бота или заблокировал его. Можно отправить в чат.`
+            : "Не получилось отправить в чат. Проверь, что бот там есть и может слать фото.",
+          true,
+        );
+        return;
+      }
+      verdict = action === "dm" ? "✅ Отправлено в личку" : "✅ Отправлено в чат";
+      notice = `Твой постер для @${recipient} доставлен ${action === "dm" ? "в личку" : "в общий чат"} 🎉`;
+    }
+
+    await telegram.answerCallbackQuery(cb.id, verdict);
+    await tgCall("editMessageCaption", {
+      chat_id: message.chat.id,
+      message_id: message.message_id,
+      caption: `${caption}\n\n${verdict}`,
+      show_caption_above_media: true,
+    }).catch((e) => console.error("poster review edit failed", e));
+    await telegram
+      .sendMessage(Number(senderId), notice)
+      .catch((e) => console.error("poster sender notice failed", e));
+  } finally {
+    reviewing.delete(message.message_id);
+  }
 }
 
 const fail = (status: number, error: string) => Response.json({ ok: false, error }, { status });
@@ -119,28 +243,58 @@ export async function handlePosterUpload(request: Request): Promise<Response> {
     return fail(400, "Не получилось прочитать картинку");
   }
 
+  const recipient = String(form.get("recipient") ?? "").match(/^@?(\w{4,32})$/)?.[1];
+  if (!recipient) return fail(400, "Проверь username получателя");
+  const anonymous = form.get("anonymous") === "1";
+
   const previous = lastSent.get(user.id) ?? 0;
   if (Date.now() - previous < COOLDOWN_MS) return fail(429, "Подожди немного и отправь ещё раз");
   lastSent.set(user.id, Date.now());
 
   try {
-    const inbox = await resolveInbox();
-    if (!inbox) throw new Error("poster inbox not found, set POSTER_CHAT_ID");
+    const [reviewerId, group, known] = await Promise.all([
+      findUserId(CREATOR_USERNAME),
+      resolveGroup(Number(form.get("chat")), user.id),
+      findUserId(recipient),
+    ]);
+    if (!reviewerId) throw new Error("creator not found in chat_members");
     const name = POSTER_NAMES[Number(form.get("poster"))] ?? "Постер";
+    const data = (action: string) =>
+      `pst:${action}:${user.id}:${anonymous ? "a" : "n"}:${group?.telegram_chat_id ?? 0}`;
     const out = new FormData();
-    out.set("chat_id", String(inbox));
+    out.set("chat_id", String(reviewerId));
     out.set("parse_mode", "HTML");
+    out.set("show_caption_above_media", "true");
     out.set(
       "caption",
-      `🎄 ${name}\nОт: ${escapeHtml(tgDisplayName(user))}, ${tgUserMention(user)}`,
+      [
+        // handleReview parses this line, keep its format.
+        `Кому: @${recipient}`,
+        `От: ${escapeHtml(tgDisplayName(user))}, ${tgUserMention(user)}`,
+        anonymous ? "🤫 Анонимно: получатель имя не увидит" : "",
+        known ? "" : "⚠️ Этого username нет среди участников чатов, проверь",
+        `Постер: ${name}`,
+      ]
+        .filter(Boolean)
+        .join("\n"),
     );
-    // As a document, so Telegram doesn't recompress it.
-    out.set("document", new Blob([bytes], { type: "image/jpeg" }), `poster_${user.id}.jpg`);
+    const title = String(group?.title ?? "").slice(0, 30);
+    out.set(
+      "reply_markup",
+      JSON.stringify({
+        inline_keyboard: [
+          [{ text: "✅ Отправить в личку", callback_data: data("dm") }],
+          ...(group ? [[{ text: `📢 В чат «${title}»`, callback_data: data("chat") }]] : []),
+          [{ text: "❌ Отклонить", callback_data: data("no") }],
+        ],
+      }),
+    );
+    out.set("photo", new Blob([bytes], { type: "image/jpeg" }), "poster.jpg");
     const res = await fetch(
-      `https://api.telegram.org/bot${process.env.TELEGRAM_API_KEY}/sendDocument`,
+      `https://api.telegram.org/bot${process.env.TELEGRAM_API_KEY}/sendPhoto`,
       { method: "POST", body: out },
     );
-    if (!res.ok) throw new Error(`sendDocument failed [${res.status}]: ${await res.text()}`);
+    if (!res.ok) throw new Error(`sendPhoto failed [${res.status}]: ${await res.text()}`);
   } catch (e) {
     lastSent.delete(user.id);
     console.error("poster upload failed", e);

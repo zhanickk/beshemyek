@@ -28,7 +28,11 @@ label span { color: var(--hint); font-weight: 400; font-variant-numeric: tabular
 textarea, input { width: 100%; padding: 12px; border: 2px solid transparent; border-radius: 12px;
   background: var(--field); color: var(--text); font: inherit; }
 textarea { min-height: 104px; resize: vertical; }
+input:disabled { opacity: .5; }
 :focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
+.check { justify-content: flex-start; align-items: center; gap: 10px; font-weight: 400; cursor: pointer; }
+.check input { width: 22px; height: 22px; margin: 0; accent-color: var(--red); }
+.hint { margin: 0 0 14px; color: var(--hint); font-size: 14px; }
 #names { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 #names[hidden] { display: none; }
 #status { min-height: 1.4em; margin: 10px 0; color: var(--hint); }
@@ -39,16 +43,20 @@ textarea { min-height: 104px; resize: vertical; }
 </style>
 </head>
 <body>
+<label for="recipient">Кому отправить</label>
+<input id="recipient" placeholder="@username" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="60">
+<label class="check"><input id="anon" type="checkbox"> Отправить анонимно</label>
+<p id="note" class="hint"></p>
 <div id="picker" role="group" aria-label="Выбор постера"></div>
 <div id="stage"><canvas id="canvas" role="img" aria-label="Превью постера"></canvas></div>
 <label for="text">Поздравление <span id="count"></span></label>
 <textarea id="text" placeholder="С Новым годом! Пусть сбудется всё, что загадано 🎄"></textarea>
 <div id="names" hidden>
-  <div><label for="from">От кого</label><input id="from" maxlength="25" autocomplete="off"></div>
-  <div><label for="to">Кому</label><input id="to" maxlength="25" autocomplete="off"></div>
+  <div><label for="from">От кого на постере</label><input id="from" maxlength="25" autocomplete="off"></div>
+  <div><label for="to">Кому на постере</label><input id="to" maxlength="25" autocomplete="off"></div>
 </div>
 <p id="status" role="status"></p>
-<button id="send" type="button" disabled>Отправить</button>
+<button id="send" type="button" disabled>Отправить на проверку</button>
 
 <script>
 const POSTERS = [
@@ -158,9 +166,14 @@ async function draw() {
   ctx.imageSmoothingQuality = "high";
   ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   fits = drawBlock($("text").value, p);
-  (p.fields ?? []).forEach((f, i) => { if (!drawBlock($(i ? "to" : "from").value, f)) fits = false; });
+  (p.fields ?? []).forEach((f, i) => { if (!drawBlock(i ? $("to").value : $("anon").checked ? "Аноним" : $("from").value, f)) fits = false; });
   refresh();
 }
+
+// Принимает @name, name и ссылку t.me/name
+const recipient = () => $("recipient").value.trim()
+  .replace(/^(https?:\/\/)?(www\.)?t\.me\//i, "").replace(/^@/, "").replace(/\/$/, "");
+const recipientOk = () => /^\w{4,32}$/.test(recipient());
 
 function setStatus(text, bad = false) { $("status").textContent = text; $("status").className = bad ? "bad" : ""; }
 
@@ -168,14 +181,16 @@ function refresh() {
   const n = graphemes(clean($("text").value)).length, max = POSTERS[current].maxChars;
   $("count").textContent = `${n} / ${max}`;
   const long = n > max || !fits;
-  $("send").disabled = sending || sent || !n || long || !inTelegram;
+  $("send").disabled = sending || sent || !n || long || !recipientOk() || !inTelegram;
   if (sending || sent) return;
   if (long) setStatus("Текст не помещается, сократи немного.", true);
   else if (!inTelegram) setStatus("Чтобы отправить, открой эту страницу через бота в Telegram.");
+  else if ($("recipient").value.trim() && !recipientOk()) setStatus("Username пишется латиницей, например @zhanickk.", true);
+  else if (n && !recipientOk()) setStatus("Укажи сверху, кому отправить.");
   else setStatus("");
 }
 
-function edited() { sent = false; $("send").textContent = "Отправить"; draw(); }
+function edited() { sent = false; $("send").textContent = "Отправить на проверку"; draw(); }
 
 function choose(i) {
   current = i;
@@ -191,7 +206,15 @@ POSTERS.forEach((p, i) => {
   im.style.objectPosition = p.thumb; b.append(im); b.onclick = () => choose(i);
   $("picker").append(b);
 });
-["text", "from", "to"].forEach((id) => $(id).addEventListener("input", edited));
+$("anon").addEventListener("change", () => {
+  const anon = $("anon").checked;
+  $("from").disabled = anon;
+  $("note").textContent = anon
+    ? "Получатель не увидит, кто отправил. Твоё имя увидит только тот, кто проверяет постеры. Потом постер придёт в личку или в общий чат."
+    : "Получатель увидит твоё имя. Перед отправкой постер проверят, потом он придёт в личку или в общий чат.";
+  edited();
+});
+["text", "from", "to", "recipient"].forEach((id) => $(id).addEventListener("input", edited));
 
 $("send").onclick = async () => {
   sending = true; refresh(); setStatus("Отправляю…");
@@ -200,17 +223,21 @@ $("send").onclick = async () => {
     await draw();
     const blob = await new Promise((r) => canvas.toBlob(r, "image/jpeg", 0.92));
     const form = new FormData();
-    form.set("initData", tg.initData); form.set("poster", current); form.set("image", blob, "poster.jpg");
+    form.set("initData", tg.initData); form.set("poster", current);
+    form.set("recipient", recipient()); form.set("anonymous", $("anon").checked ? "1" : "0");
+    form.set("chat", new URLSearchParams(location.search).get("chat") ?? "");
+    form.set("image", blob, "poster.jpg");
     const res = await fetch("/api/public/telegram/poster", { method: "POST", body: form });
     const data = await res.json();
     ok = data.ok; if (!ok) error = data.error;
   } catch (e) { console.error(e); }
   sending = false; sent = ok; refresh();
   if (ok) {
-    setStatus("Отправлено, спасибо! С наступающим 🎉"); $("send").textContent = "Отправлено";
+    setStatus("Постер ушёл на проверку. Когда его одобрят, бот тебе напишет 🎉"); $("send").textContent = "Отправлено";
     tg.HapticFeedback?.notificationOccurred("success");
   } else setStatus(error, true);
 };
+$("anon").dispatchEvent(new Event("change"));
 choose(0);
 </script>
 </body>
